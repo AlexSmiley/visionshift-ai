@@ -121,6 +121,16 @@ curl --fail -X POST -H "Content-Type: image/jpeg" --data-binary @frame.jpg http:
 
 The inference endpoint returns 503 when weights are missing, 413 for requests larger than 5 MB, and 400 for recognized invalid-image errors.
 
+### Worker access
+
+`POST /infer` costs GPU time, so the worker refuses it from other machines unless you set an access key:
+
+- `WORKER_ACCESS_KEY` (16+ characters): clients must send it in the `X-Access-Key` header. Enter it in the web UI's *Worker access key* field (kept in session storage only).
+- With no key, only requests from the worker's own machine are accepted. `ALLOW_UNAUTHENTICATED=true` turns this check off; use it only behind a proxy that authenticates.
+- `MAX_INFLIGHT` (default 2) caps concurrent inferences; extra frames get 429 and the browser simply skips them.
+
+Inference runs in a thread pool, so `/health` stays responsive while a frame is being processed.
+
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
 | MODEL_PATH | style.pt | Trained PyTorch weights |
