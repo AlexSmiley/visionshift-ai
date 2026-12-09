@@ -8,7 +8,7 @@ Runnable prototype: WebGL live filters, optional trained neural style worker, re
 `python -m http.server 8080 --directory web` from repository root. Open http://localhost:8080. Grant camera access. Mobile requires HTTPS. Desktop: `cd desktop && npm install && npm start`.
 
 ## Worker
-`cd worker && pip install -r requirements.txt` then `python train.py source_images target_images --epochs 10` (matching filenames, paired examples). `uvicorn main:app --port 8000`. Training produces weights and ONNX export. No pretrained weights supplied. Docker: `docker build -t visionshift-worker worker` and `docker run -p 8000:8000 -v "$PWD/worker/style.pt:/app/style.pt:ro" visionshift-worker`. For GPU use a CUDA-compatible PyTorch environment and NVIDIA container runtime. Set ORIGINS to the exact frontend origin. Remote worker needs HTTPS, authentication and rate limits before public exposure.
+`cd worker && pip install -r requirements.txt` then `python train.py source_images target_images --epochs 10` (matching filenames, paired examples). `uvicorn main:app --port 8000`. Training produces weights and ONNX export. No pretrained weights supplied. Docker: `docker build -t visionshift-worker worker` and `docker run -p 8000:8000 -v "$PWD/worker/style.pt:/app/style.pt:ro" visionshift-worker`. For GPU use a CUDA-compatible PyTorch environment and NVIDIA container runtime. Set ORIGINS to the exact frontend origin. A worker on another machine needs `WORKER_ACCESS_KEY` and HTTPS; see [Worker access](#worker-access).
 
 ## Output
 Record saves transformed video without audio. WebRTC offer requires a compatible receiving peer and manual SDP answer exchange; no signaling server or TURN is included. OBS can capture the desktop window and expose OBS Virtual Camera. No native virtual camera driver is included.
@@ -17,7 +17,7 @@ Record saves transformed video without audio. WebRTC offer requires a compatible
 Import root into Vercel as a static project. Deploy worker separately; do not package PyTorch into Vercel functions. Set worker URL in UI.
 
 ## Tests
-`pytest tests` with worker dependencies installed. Browser camera, recording, GPU and device compatibility require manual testing.
+`pytest tests` with worker dependencies installed (6 tests: model shape, inference, invalid images, access key and the busy limit). GitHub Actions runs them on CPU PyTorch for every push and pull request. Browser camera, recording, GPU and device compatibility require manual testing.
 
 ## Scope limitations
 This is a starter implementation, not a complete production application. Face tracking, segmentation, avatar animation, prompt-conditioned diffusion, native mobile builds, RTMP and native webcam drivers are not implemented. Neural style model is a small supervised network, not a generative diffusion model. No performance benchmarks or real camera verification have been performed.
@@ -138,7 +138,7 @@ Inference runs in a thread pool, so `/health` stays responsive while a frame is 
 
 ## Deployment guide
 
-Deploy the repository root to Vercel as a static site using the included vercel.json. The output directory is web. Production frontend: [https://visionshift-ai.vercel.app/](https://visionshift-ai.vercel.app/). Vercel reported the production build ready; physical camera testing remains outstanding. Host the worker separately on a CPU/GPU machine with HTTPS, authentication, request limits and appropriate CORS settings. CORS is not authentication. Never bundle PyTorch into the static frontend.
+Deploy the repository root to Vercel as a static site using the included vercel.json. The output directory is web. Production frontend: [https://visionshift-ai.vercel.app/](https://visionshift-ai.vercel.app/). Vercel reported the production build ready; physical camera testing remains outstanding. Host the worker separately on a CPU/GPU machine with HTTPS, `WORKER_ACCESS_KEY` and appropriate CORS settings. CORS is not authentication. Never bundle PyTorch into the static frontend.
 
 ## Validation and troubleshooting
 
@@ -149,13 +149,14 @@ node --check web/app.js
 node --check desktop/main.cjs
 ```
 
-The initial prototype reported one passing model test and successful syntax checks. End-to-end camera, recording, streaming, mobile and GPU performance tests remain outstanding.
+These checks run in CI (`.github/workflows/ci.yml`); 6 worker tests pass on CPU. End-to-end camera, recording, streaming, mobile and GPU performance tests remain outstanding.
 
 | Symptom | Check |
 | --- | --- |
 | Camera permission denied | Browser permissions and HTTPS |
 | Black preview | Camera availability and WebGL support |
 | AI unavailable / 503 | Model weights and worker health |
+| AI unavailable: worker access key required or wrong (401/403) | Set `WORKER_ACCESS_KEY` on the worker and enter the same key in the UI |
 | Browser blocks worker request | HTTPS, CORS and worker URL |
 | WebRTC cannot connect | Compatible peer, SDP exchange and network restrictions |
 
