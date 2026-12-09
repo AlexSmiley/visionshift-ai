@@ -1,0 +1,14 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --index-url https://download.pytorch.org/whl/cpu torch
+      - run: pip install fastapi uvicorn pillow numpy httpx pytest
+      - run: pytest -q tests
+      - run: node --check web/app.js
