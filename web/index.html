@@ -1,1 +1,147 @@
-<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>VisionShift AI</title><style>body{background:#101522;color:#eee;font:16px system-ui;margin:24px}main{display:flex;flex-wrap:wrap;gap:16px}video,canvas{width:min(100%,560px);background:#222;border-radius:12px}button,select,input{padding:10px;margin:5px}label{display:inline-block}</style><h1>VisionShift AI</h1><p>Live camera transformation studio</p><main><section>Original<br><video autoplay muted playsinline></video></section><section>Transformed<br><canvas></canvas></section></main><button id="start">Start camera</button><button id="stop">Stop</button><select id="effect"><option>Original</option><option>Cartoon</option><option>Sketch</option><option>Thermal</option><option>Night vision</option><option>Cinematic</option><option>Invert</option><option>AI style</option></select><label>Intensity <input id="strength" type="range" min="0" max="1" step=".01" value=".8"></label><input id="worker" placeholder="AI worker URL" value="http://localhost:8000"><input id="workerKey" type="password" placeholder="Worker access key (optional)" autocomplete="off"><button id="record">Record</button><button id="share">Create WebRTC offer</button><textarea id="signal" placeholder="SDP offer / remote answer"></textarea><button id="answer">Apply answer</button><p id="status" role="status"></p><script type="module" src="app.js"></script></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Live camera effects in the browser, with before and after side by side.">
+<title>VisionShift AI</title>
+<meta name="theme-color" content="#060a10">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@200;300;400;500&display=swap">
+<style>
+:root{--ink:#060a10;--panel:rgba(15,23,34,.66);--well:rgba(140,195,240,.07);--line:rgba(160,208,245,.17);
+  --sky:#93d3ff;--ice:#e3f4ff;--deep:#3c7fb4;--text:#e9f3fb;--muted:#92a9bc;--warn:#ff9a86;--gap:12px;
+  color-scheme:dark;font:400 15px/1.5 "IBM Plex Sans",system-ui,sans-serif;color:var(--text)}
+*{box-sizing:border-box}
+body{margin:0;min-width:320px;min-height:100vh;padding:var(--gap);
+  background:radial-gradient(60rem 38rem at 12% -8%,#17395a 0,transparent 70%),
+    radial-gradient(52rem 40rem at 100% 100%,#112c47 0,transparent 70%),var(--ink);background-attachment:fixed}
+h1,h2,p,dl,dd,ol,figure{margin:0;padding:0;font-weight:400}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--sky)}
+:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+
+/* Hyprland: gapped tiles, the focused one wears the gradient border */
+.tile{position:relative;min-width:0;border-radius:12px;background:var(--panel);
+  -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:inset 0 0 0 1px var(--line)}
+.tile::before{content:"";position:absolute;inset:0;z-index:3;padding:2px;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(45deg,var(--deep),var(--sky) 45%,var(--ice));opacity:0;transition:opacity .18s;
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.tile.on::before{opacity:1}
+.bar{display:flex;align-items:center;gap:16px;min-height:56px;padding:8px 10px 8px 16px;margin-bottom:var(--gap)}
+.name{font-weight:500}
+.pad{padding:18px 20px 20px}
+
+/* Spectra: hairlines, thin figures, dense ticks */
+h1{font-size:clamp(27px,3.4vw,46px);font-weight:200;line-height:1.15;letter-spacing:-.015em;
+  background:linear-gradient(90deg,#fff 40%,var(--sky));-webkit-background-clip:text;background-clip:text;color:transparent}
+h2{font-size:16px;padding-bottom:9px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.facts{display:flex;gap:22px}
+.facts div{border-left:1px solid var(--line);padding-left:12px}
+.facts dt{font-size:13px;color:var(--muted)}
+.facts dd{font-size:20px;font-weight:300;font-variant-numeric:tabular-nums;white-space:nowrap}
+.btn{min-height:44px;padding:8px 16px;border:0;border-radius:8px;background:rgba(140,195,240,.12);white-space:nowrap}
+.btn:hover{background:rgba(140,195,240,.22)}
+.btn.main{background:var(--sky);color:#06131f;font-weight:500}
+.btn.main:hover{background:var(--ice)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.field{display:grid;gap:6px;color:var(--muted);font-size:14px}
+.field input,.field select,.field textarea{width:100%;min-height:44px;padding:9px 13px;border:1px solid var(--line);
+  border-radius:8px;background-color:var(--well);color:var(--text);font-size:16px}
+.field select,select.pick{appearance:none;padding-right:34px;background-repeat:no-repeat;background-position:right 13px center;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%2393d3ff'%3E%3Cpath d='m1 1 4 4 4-4'/%3E%3C/svg%3E")}
+option{background:#0f1722;color:var(--text)}
+::placeholder{color:#7f97ab;opacity:1}
+input[type=range]{appearance:none;width:100%;height:28px;margin:0;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:14px;
+  background:repeating-linear-gradient(90deg,rgba(160,208,245,.34) 0 2px,transparent 2px 6px)}
+input[type=range]::-moz-range-track{height:14px;
+  background:repeating-linear-gradient(90deg,rgba(160,208,245,.34) 0 2px,transparent 2px 6px)}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:8px;height:26px;margin-top:-6px;border-radius:3px;background:var(--sky)}
+input[type=range]::-moz-range-thumb{width:8px;height:26px;border:0;border-radius:3px;background:var(--sky)}
+@media(max-width:720px){:root{--gap:8px}.pad{padding:16px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+main{display:grid;gap:var(--gap);grid-template-columns:minmax(0,1fr) 360px;grid-template-areas:"stage effects" "session session" "share share"}
+#stage{grid-area:stage;align-self:start} #effects{grid-area:effects} #session{grid-area:session} #sharing{grid-area:share}
+#status{margin-left:auto;color:var(--muted);text-align:right}
+#status.live{color:var(--sky)} #status.error{color:var(--warn)}
+.plate{display:flex;justify-content:space-between;gap:20px;padding:18px 22px 16px}
+#frame{position:relative;margin:0 12px;border-radius:8px;overflow:hidden;background:#000;touch-action:pan-y;cursor:ew-resize;--cut:50%}
+#output{display:block;width:100%;max-height:calc(100vh - 270px);object-fit:contain}
+#before{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--cut)) 0 0)}
+#before>*{display:block;width:100%;height:100%;object-fit:contain}
+#cut{position:absolute;inset:0 auto 0 var(--cut);width:2px;margin-left:-1px;background:var(--ice);pointer-events:none}
+#cut::after{content:"";position:absolute;left:-7px;top:50%;width:16px;height:44px;margin-top:-22px;border-radius:5px;background:var(--ice);
+  box-shadow:0 0 0 1px var(--ink)}
+.tag{position:absolute;top:12px;padding:3px 10px;border-radius:6px;background:rgba(6,10,16,.72);font-size:13px;pointer-events:none}
+.tag.l{left:12px} .tag.r{right:12px}
+#caption{padding:12px 22px 16px;color:var(--muted);font-size:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:18px}
+.effect{position:relative;padding:0;border:0;border-radius:8px;overflow:hidden;background:#000;aspect-ratio:16/9;box-shadow:0 0 0 1px var(--line)}
+.effect canvas{display:block;width:100%;height:100%;object-fit:cover}
+.effect span{position:absolute;inset:auto 0 0;padding:14px 9px 5px;text-align:left;font-size:14px;background:linear-gradient(transparent,rgba(6,10,16,.9))}
+.effect:hover{box-shadow:0 0 0 1px var(--deep)}
+.effect[aria-pressed=true]{box-shadow:0 0 0 2px var(--sky)}
+.effect.ai{display:grid;place-content:center;background:var(--well)}
+.effect.ai::before{content:"";width:34px;height:20px;margin:-14px auto 0;background:repeating-linear-gradient(90deg,var(--sky) 0 2px,transparent 2px 6px)}
+.dial{display:grid;grid-template-columns:1fr auto} .dial input{grid-column:1/-1} .dial output{color:var(--sky)}
+#ai{display:grid;gap:12px;margin-top:16px}
+#session{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+#sharing summary{cursor:pointer;min-height:24px}
+#sharing div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;margin-top:14px;align-items:end}
+#sharing textarea{min-height:96px;resize:vertical;font-size:14px}
+.stack{display:grid;gap:8px}
+@media(max-width:960px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"stage" "session" "effects" "share"}
+  .grid{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:560px){.plate{padding:16px 16px 14px}#frame{margin:0 8px}.facts div+div{display:none}#caption{padding:10px 16px 14px}
+  .grid{grid-template-columns:1fr 1fr}#session .btn{flex:1}#sharing div{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="tile bar"><span class="name">VisionShift AI</span><span id="status" role="status">Camera off</span></header>
+<main>
+  <section class="tile on" id="stage">
+    <div class="plate">
+      <h1>Transform your camera</h1>
+      <dl class="facts"><div><dt>Effect</dt><dd id="factEffect"></dd></div><div><dt>Picture</dt><dd id="factSize"></dd></div></dl>
+    </div>
+    <div id="frame">
+      <canvas id="output"></canvas>
+      <div id="before"><video autoplay muted playsinline hidden></video><canvas id="scene" width="1280" height="720"></canvas></div>
+      <i id="cut"></i><span class="tag l">Before</span><span class="tag r">After</span>
+    </div>
+    <p id="caption"></p>
+  </section>
+  <section class="tile pad" id="effects">
+    <h2>Effect</h2>
+    <div class="grid" id="grid"></div>
+    <label class="dial">Intensity <output id="strengthText">80%</output><input id="strength" type="range" min="0" max="1" step=".01" value=".8"></label>
+    <div id="ai" hidden>
+      <p class="muted">AI style sends frames to a worker you run yourself. The other effects stay on this device.</p>
+      <label class="field">Worker address <input id="worker" type="url" value="http://localhost:8000"></label>
+      <label class="field">Access key <input id="workerKey" type="password" placeholder="Not needed for a local worker" autocomplete="off"></label>
+    </div>
+  </section>
+  <section class="tile pad" id="session">
+    <button class="btn main" id="camera">Start camera</button>
+    <button class="btn" id="record" disabled>Record</button>
+    <label class="field" style="display:flex;align-items:center;gap:10px">Compare <input id="split" type="range" min="0" max="100" value="50" style="width:150px;min-height:0;padding:0;border:0;background:none" aria-label="Position of the before and after divider"></label>
+    <span class="muted">Recordings have no sound.</span>
+  </section>
+  <details class="tile pad" id="sharing">
+    <summary>Send to another device over WebRTC</summary>
+    <div>
+      <label class="field">Connection text <textarea id="signal" placeholder="Create an offer, paste it into the receiver, then paste its answer here."></textarea></label>
+      <span class="stack"><button class="btn" id="share" disabled>Create offer</button><button class="btn" id="answer" disabled>Apply answer</button></span>
+    </div>
+  </details>
+</main>
+<script src="app.js" defer></script>
+</body>
+</html>
